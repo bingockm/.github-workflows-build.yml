@@ -52,6 +52,12 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
  
+              <queries>
+                  <package android:name="com.google.android.youtube" />
+                  <package android:name="com.facebook.katana" />
+                  <package android:name="com.google.android.googlequicksearchbox" />
+              </queries>
+ 
               <application
                   android:allowBackup="true"
                   android:icon="@mipmap/ic_launcher"
@@ -234,6 +240,11 @@ jobs:
           import android.accessibilityservice.AccessibilityService;
           import android.animation.ValueAnimator;
           import android.content.Context;
+          import android.content.Intent;
+          import android.hardware.camera2.CameraCharacteristics;
+          import android.hardware.camera2.CameraManager;
+          import android.net.Uri;
+          import android.graphics.Typeface;
           import android.content.SharedPreferences;
           import android.content.res.ColorStateList;
           import android.content.res.Configuration;
@@ -279,33 +290,34 @@ jobs:
               };
  
               // ---- menu actions ----
-              private static final int A_HOME = 1, A_BACK = 2, A_RECENTS = 3, A_NOTIF = 4,
-                      A_QUICK = 5, A_SHOT = 6, A_LOCK = 7, A_POWER = 8, A_VOLUP = 9,
-                      A_VOLDOWN = 10, A_SPLIT = 11, A_HIDE = 12;
+              private static final int A_HOME = 1, A_BACK = 2, A_NOTIF = 4,
+                      A_SHOT = 6, A_LOCK = 7, A_VOLUP = 9,
+                      A_VOLDOWN = 10, A_SPLIT = 11,
+                      A_YOUTUBE = 13, A_TORCH = 14, A_FB = 15, A_GOOGLE = 16;
  
               private static final int[][] ITEMS = {
                       {A_BACK, R.drawable.ic_back}, {A_HOME, R.drawable.ic_home},
-                      {A_RECENTS, R.drawable.ic_recents}, {A_NOTIF, R.drawable.ic_notif},
-                      {A_QUICK, R.drawable.ic_quick}, {A_SHOT, R.drawable.ic_shot},
-                      {A_LOCK, R.drawable.ic_lock}, {A_POWER, R.drawable.ic_power},
-                      {A_VOLUP, R.drawable.ic_volup}, {A_VOLDOWN, R.drawable.ic_voldown},
-                      {A_SPLIT, R.drawable.ic_split}, {A_HIDE, R.drawable.ic_hide},
+                      {A_NOTIF, R.drawable.ic_notif}, {A_SHOT, R.drawable.ic_shot},
+                      {A_LOCK, R.drawable.ic_lock}, {A_VOLUP, R.drawable.ic_volup},
+                      {A_VOLDOWN, R.drawable.ic_voldown}, {A_SPLIT, R.drawable.ic_split},
+                      {A_YOUTUBE, R.drawable.ic_youtube}, {A_TORCH, R.drawable.ic_torch},
+                      {A_FB, R.drawable.ic_facebook}, {A_GOOGLE, R.drawable.ic_google},
               };
  
               private static String label(int a) {
                   switch (a) {
                       case A_HOME: return "Home";
                       case A_BACK: return "Back";
-                      case A_RECENTS: return "Recents";
                       case A_NOTIF: return "Notifications";
-                      case A_QUICK: return "Control centre";
                       case A_SHOT: return "Screenshot";
                       case A_LOCK: return "Lock screen";
-                      case A_POWER: return "Power menu";
                       case A_VOLUP: return "Volume +";
                       case A_VOLDOWN: return "Volume −";
                       case A_SPLIT: return "Split screen";
-                      case A_HIDE: return "Hide button";
+                      case A_YOUTUBE: return "YouTube";
+                      case A_TORCH: return "Flashlight";
+                      case A_FB: return "Facebook";
+                      case A_GOOGLE: return "Google";
                   }
                   return "";
               }
@@ -492,19 +504,36 @@ jobs:
                   root.setBackgroundColor(0x55000000);
                   root.setOnClickListener(v -> closePanel(true));
  
-                  GridLayout grid = new GridLayout(this);
-                  grid.setColumnCount(4);
+                  LinearLayout card = new LinearLayout(this);
+                  card.setOrientation(LinearLayout.VERTICAL);
+                  card.setGravity(Gravity.CENTER_HORIZONTAL);
                   GradientDrawable bg = new GradientDrawable();
                   bg.setColor(0xF0202124);
                   bg.setCornerRadius(dp(28));
-                  grid.setBackground(bg);
+                  card.setBackground(bg);
                   int pad = dp(14);
-                  grid.setPadding(pad, pad, pad, pad);
-                  grid.setClickable(true); // taps on the card should not close the menu
+                  card.setPadding(pad, pad, pad, pad);
+                  card.setClickable(true); // taps on the card should not close the menu
  
+                  TextView head = new TextView(this);
+                  head.setText("eddie@lab");
+                  head.setTextColor(0xFFFFFFFF);
+                  head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+                  head.setTypeface(Typeface.DEFAULT_BOLD);
+                  head.setGravity(Gravity.CENTER);
+                  head.setPadding(0, dp(2), 0, dp(8));
+                  card.addView(head, new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.WRAP_CONTENT,
+                          LinearLayout.LayoutParams.WRAP_CONTENT));
+ 
+                  GridLayout grid = new GridLayout(this);
+                  grid.setColumnCount(4);
                   for (int[] it : ITEMS) grid.addView(makeButton(it[0], it[1]));
+                  card.addView(grid, new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.WRAP_CONTENT,
+                          LinearLayout.LayoutParams.WRAP_CONTENT));
  
-                  root.addView(grid, new FrameLayout.LayoutParams(
+                  root.addView(card, new FrameLayout.LayoutParams(
                           FrameLayout.LayoutParams.WRAP_CONTENT,
                           FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
  
@@ -517,11 +546,11 @@ jobs:
                           PixelFormat.TRANSLUCENT);
  
                   root.setAlpha(0f);
-                  grid.setScaleX(0.85f);
-                  grid.setScaleY(0.85f);
+                  card.setScaleX(0.85f);
+                  card.setScaleY(0.85f);
                   wm.addView(root, lp);
                   root.animate().alpha(1f).setDuration(150).start();
-                  grid.animate().scaleX(1f).scaleY(1f).setDuration(180).start();
+                  card.animate().scaleX(1f).scaleY(1f).setDuration(180).start();
                   panel = root;
               }
  
@@ -586,21 +615,15 @@ jobs:
                       handler.postDelayed(() -> closePanel(true), 1500);
                       return;
                   }
-                  if (action == A_HIDE) {
-                      closePanel(false);
-                      hideBall();
-                      toast("Button hidden. Open the FloatTouch app to show it again.");
-                      return;
-                  }
- 
                   closePanel(true);
                   switch (action) {
                       case A_HOME: performGlobalAction(GLOBAL_ACTION_HOME); break;
                       case A_BACK: performGlobalAction(GLOBAL_ACTION_BACK); break;
-                      case A_RECENTS: performGlobalAction(GLOBAL_ACTION_RECENTS); break;
                       case A_NOTIF: performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS); break;
-                      case A_QUICK: performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS); break;
-                      case A_POWER: performGlobalAction(GLOBAL_ACTION_POWER_DIALOG); break;
+                      case A_YOUTUBE: openApp("com.google.android.youtube", "https://www.youtube.com"); break;
+                      case A_FB: openApp("com.facebook.katana", "https://www.facebook.com"); break;
+                      case A_GOOGLE: openApp("com.google.android.googlequicksearchbox", "https://www.google.com"); break;
+                      case A_TORCH: toggleTorch(); break;
                       case A_SPLIT: performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN); break;
                       case A_LOCK:
                           if (Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
@@ -608,6 +631,37 @@ jobs:
                           break;
                       case A_VOLUP: adjustVolume(AudioManager.ADJUST_RAISE); break;
                       case A_VOLDOWN: adjustVolume(AudioManager.ADJUST_LOWER); break;
+                  }
+              }
+ 
+              private void openApp(String pkg, String fallbackUrl) {
+                  try {
+                      Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+                      if (i == null) i = new Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl));
+                      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                      startActivity(i);
+                  } catch (Exception e) {
+                      toast("Could not open it");
+                  }
+              }
+ 
+              private boolean torchOn = false;
+ 
+              private void toggleTorch() {
+                  try {
+                      CameraManager cm = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+                      String id = null;
+                      for (String cid : cm.getCameraIdList()) {
+                          Boolean flash = cm.getCameraCharacteristics(cid)
+                                  .get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                          if (flash != null && flash) { id = cid; break; }
+                      }
+                      if (id == null) { toast("This device has no flashlight"); return; }
+                      torchOn = !torchOn;
+                      cm.setTorchMode(id, torchOn);
+                  } catch (Exception e) {
+                      torchOn = false;
+                      toast("Flashlight not available");
                   }
               }
  
@@ -642,6 +696,15 @@ jobs:
               <path android:fillColor="#FFFFFFFF" android:pathData="M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z" />
           </vector>
           FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_facebook.xml")"
+          cat > 'app/src/main/res/drawable/ic_facebook.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M14,8V6c0,-0.55 0.45,-1 1,-1h2V1h-3c-2.76,0 -4,1.79 -4,4v3H7v4h3v10h4V12h3l1,-4h-4z" />
+          </vector>
+          FT_EOF
           mkdir -p "$(dirname "app/src/main/res/drawable/ic_fg.xml")"
           cat > 'app/src/main/res/drawable/ic_fg.xml' <<'FT_EOF'
           <?xml version="1.0" encoding="utf-8"?>
@@ -654,6 +717,15 @@ jobs:
                   android:pathData="M54,54m-15,0a15,15 0,1 1,30 0a15,15 0,1 1,-30 0" />
               <path android:fillColor="#FFFFFFFF"
                   android:pathData="M54,54m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0" />
+          </vector>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_google.xml")"
+          cat > 'app/src/main/res/drawable/ic_google.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M21.35,11.1H12v2.9h5.35c-0.5,2.4 -2.55,3.9 -5.35,3.9 -3.2,0 -5.8,-2.6 -5.8,-5.8s2.6,-5.8 5.8,-5.8c1.45,0 2.75,0.55 3.75,1.4l2.1,-2.1C16.5,4.3 14.4,3.4 12,3.4c-4.9,0 -8.7,3.9 -8.7,8.6s3.8,8.6 8.7,8.6c5,0 8.4,-3.5 8.4,-8.5 0,-0.5 -0.05,-0.9 -0.05,-1z" />
           </vector>
           FT_EOF
           mkdir -p "$(dirname "app/src/main/res/drawable/ic_hide.xml")"
@@ -737,6 +809,15 @@ jobs:
               <path android:fillColor="#FFFFFFFF" android:pathData="M3,5h8v14H3zM13,5h8v14h-8z" />
           </vector>
           FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_torch.xml")"
+          cat > 'app/src/main/res/drawable/ic_torch.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M7,2h10v3l-2,3v14H9V8L7,5V2zM12,10m-1.5,0a1.5,1.5 0 1 0 3,0a1.5,1.5 0 1 0 -3,0" />
+          </vector>
+          FT_EOF
           mkdir -p "$(dirname "app/src/main/res/drawable/ic_voldown.xml")"
           cat > 'app/src/main/res/drawable/ic_voldown.xml' <<'FT_EOF'
           <?xml version="1.0" encoding="utf-8"?>
@@ -753,6 +834,15 @@ jobs:
               android:width="24dp" android:height="24dp"
               android:viewportWidth="24" android:viewportHeight="24">
               <path android:fillColor="#FFFFFFFF" android:pathData="M3,9v6h4l5,5V4L7,9H3zM16.5,12c0,-1.77 -1.02,-3.29 -2.5,-4.03v8.05c1.48,-0.73 2.5,-2.25 2.5,-4.02zM14,3.23v2.06c2.89,0.86 5,3.54 5,6.71s-2.11,5.85 -5,6.71v2.06c4.01,-0.91 7,-4.49 7,-8.77s-2.99,-7.86 -7,-8.77z" />
+          </vector>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_youtube.xml")"
+          cat > 'app/src/main/res/drawable/ic_youtube.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M4,6h16a2,2 0 0 1 2,2v8a2,2 0 0 1 -2,2H4a2,2 0 0 1 -2,-2V8a2,2 0 0 1 2,-2zM10,9.5v5l4.5,-2.5z" />
           </vector>
           FT_EOF
           mkdir -p "$(dirname "app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml")"
