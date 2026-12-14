@@ -1,36 +1,834 @@
-# This is a basic workflow to help you get started with Actions
-
-name: CI
-
-# Controls when the workflow will run
+name: Build APK
+ 
 on:
-  # Triggers the workflow on push or pull request events but only for the "main" branch
   push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
-
-  # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
-
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+ 
 jobs:
-  # This workflow contains a single job called "build"
   build:
-    # The type of runner that the job will run on
     runs-on: ubuntu-latest
-
-    # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
-      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v4
-
-      # Runs a single command using the runners shell
-      - name: Run a one-line script
-        run: echo Hello, world!
-
-      # Runs a set of commands using the runners shell
-      - name: Run a multi-line script
+      - name: Write project files
         run: |
-          echo Add other actions to build,
-          echo test, and deploy your project.
+          mkdir -p proj && cd proj
+          mkdir -p "$(dirname "app/build.gradle")"
+          cat > 'app/build.gradle' <<'FT_EOF'
+          plugins {
+              id 'com.android.application'
+          }
+ 
+          android {
+              namespace 'com.floattouch'
+              compileSdk 34
+ 
+              defaultConfig {
+                  applicationId "com.floattouch"
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+ 
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      signingConfig signingConfigs.debug
+                  }
+              }
+ 
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+ 
+              lint {
+                  abortOnError false
+                  checkReleaseBuilds false
+              }
+          }
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/AndroidManifest.xml")"
+          cat > 'app/src/main/AndroidManifest.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ 
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:theme="@android:style/Theme.Material.Light.DarkActionBar">
+ 
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+ 
+                  <service
+                      android:name=".TouchService"
+                      android:exported="true"
+                      android:label="@string/service_name"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/touch_service" />
+                  </service>
+              </application>
+          </manifest>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/java/com/floattouch/MainActivity.java")"
+          cat > 'app/src/main/java/com/floattouch/MainActivity.java' <<'FT_EOF'
+          package com.floattouch;
+ 
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.graphics.Typeface;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.util.TypedValue;
+          import android.view.View;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.SeekBar;
+          import android.widget.TextView;
+          import android.widget.Toast;
+ 
+          public class MainActivity extends Activity {
+ 
+              private TextView status;
+              private SharedPreferences prefs;
+ 
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  prefs = getSharedPreferences("cfg", MODE_PRIVATE);
+ 
+                  ScrollView scroll = new ScrollView(this);
+                  LinearLayout col = new LinearLayout(this);
+                  col.setOrientation(LinearLayout.VERTICAL);
+                  int pad = dp(24);
+                  col.setPadding(pad, pad, pad, pad);
+                  scroll.addView(col);
+ 
+                  TextView title = text("FloatTouch", 26);
+                  title.setTypeface(Typeface.DEFAULT_BOLD);
+                  col.addView(title);
+ 
+                  status = text("", 16);
+                  status.setPadding(0, dp(8), 0, dp(16));
+                  col.addView(status);
+ 
+                  col.addView(text("Step 1 — Turn on the service", 18));
+                  col.addView(text("Tap the button below, find \"FloatTouch\" (it may be under "
+                          + "\"Downloaded apps\" or \"Installed services\"), and switch it on.", 14));
+                  Button openAcc = new Button(this);
+                  openAcc.setText("Open Accessibility settings");
+                  openAcc.setOnClickListener(v -> startActivity(
+                          new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+                  col.addView(openAcc);
+ 
+                  TextView note = text("Greyed out or says \"Restricted setting\"? Android blocks "
+                          + "accessibility for apps installed from a file. Tap the button below, then "
+                          + "tap ⋮ (top right) → \"Allow restricted settings\", and try Step 1 again.", 14);
+                  note.setPadding(0, dp(12), 0, 0);
+                  col.addView(note);
+                  Button appInfo = new Button(this);
+                  appInfo.setText("Open App info");
+                  appInfo.setOnClickListener(v -> startActivity(new Intent(
+                          Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                          Uri.parse("package:" + getPackageName()))));
+                  col.addView(appInfo);
+ 
+                  TextView s2 = text("Step 2 — Customise", 18);
+                  s2.setPadding(0, dp(24), 0, 0);
+                  col.addView(s2);
+ 
+                  addSlider(col, "Button size", "size", 40, 90, 56, "dp");
+                  addSlider(col, "Opacity when idle", "alpha", 15, 100, 50, "%");
+ 
+                  Button show = new Button(this);
+                  show.setText("Show floating button");
+                  show.setOnClickListener(v -> {
+                      if (TouchService.instance == null) {
+                          Toast.makeText(this, "Turn on the service first (Step 1)",
+                                  Toast.LENGTH_LONG).show();
+                      } else {
+                          TouchService.instance.showBall();
+                      }
+                  });
+                  col.addView(show);
+ 
+                  Button hide = new Button(this);
+                  hide.setText("Hide floating button");
+                  hide.setOnClickListener(v -> {
+                      if (TouchService.instance != null) TouchService.instance.hideBall();
+                  });
+                  col.addView(hide);
+ 
+                  TextView tips = text("Tips: drag the button anywhere — it snaps to the nearest edge. "
+                          + "Tap it to open the menu, tap outside the menu to close it.", 14);
+                  tips.setPadding(0, dp(16), 0, 0);
+                  col.addView(tips);
+ 
+                  setContentView(scroll);
+              }
+ 
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  boolean on = TouchService.instance != null;
+                  status.setText(on ? "✅ Service is ON" : "⚠️ Service is OFF — do Step 1");
+                  status.setTextColor(on ? 0xFF1B873F : 0xFFB3261E);
+              }
+ 
+              private void addSlider(LinearLayout col, String name, String key,
+                                     int min, int max, int def, String unit) {
+                  TextView lbl = text("", 15);
+                  lbl.setPadding(0, dp(12), 0, 0);
+                  col.addView(lbl);
+                  SeekBar sb = new SeekBar(this);
+                  sb.setMax(max - min);
+                  int cur = prefs.getInt(key, def);
+                  sb.setProgress(cur - min);
+                  lbl.setText(name + ": " + cur + unit);
+                  sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                      @Override public void onProgressChanged(SeekBar s, int p, boolean u) {
+                          lbl.setText(name + ": " + (p + min) + unit);
+                      }
+                      @Override public void onStartTrackingTouch(SeekBar s) { }
+                      @Override public void onStopTrackingTouch(SeekBar s) {
+                          prefs.edit().putInt(key, s.getProgress() + min).apply();
+                          if (TouchService.instance != null) TouchService.instance.applySettings();
+                      }
+                  });
+                  col.addView(sb);
+              }
+ 
+              private TextView text(String s, int sp) {
+                  TextView t = new TextView(this);
+                  t.setText(s);
+                  t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+                  t.setTextColor(0xFF202124);
+                  return t;
+              }
+ 
+              private int dp(float v) {
+                  return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
+                          getResources().getDisplayMetrics()));
+              }
+          }
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/java/com/floattouch/TouchService.java")"
+          cat > 'app/src/main/java/com/floattouch/TouchService.java' <<'FT_EOF'
+          package com.floattouch;
+ 
+          import android.accessibilityservice.AccessibilityService;
+          import android.animation.ValueAnimator;
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import android.content.res.ColorStateList;
+          import android.content.res.Configuration;
+          import android.graphics.Canvas;
+          import android.graphics.Paint;
+          import android.graphics.PixelFormat;
+          import android.graphics.Point;
+          import android.graphics.Rect;
+          import android.graphics.drawable.GradientDrawable;
+          import android.graphics.drawable.RippleDrawable;
+          import android.media.AudioManager;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.util.TypedValue;
+          import android.view.Gravity;
+          import android.view.MotionEvent;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.view.animation.DecelerateInterpolator;
+          import android.widget.FrameLayout;
+          import android.widget.GridLayout;
+          import android.widget.ImageView;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+          import android.widget.Toast;
+ 
+          public class TouchService extends AccessibilityService {
+ 
+              static TouchService instance;
+ 
+              private WindowManager wm;
+              private SharedPreferences prefs;
+              private final Handler handler = new Handler(Looper.getMainLooper());
+ 
+              private BallView ball;
+              private WindowManager.LayoutParams ballLp;
+              private FrameLayout panel;
+ 
+              private final Runnable fadeRunnable = () -> {
+                  if (ball != null) ball.animate().alpha(idleAlpha()).setDuration(400).start();
+              };
+ 
+              // ---- menu actions ----
+              private static final int A_HOME = 1, A_BACK = 2, A_RECENTS = 3, A_NOTIF = 4,
+                      A_QUICK = 5, A_SHOT = 6, A_LOCK = 7, A_POWER = 8, A_VOLUP = 9,
+                      A_VOLDOWN = 10, A_SPLIT = 11, A_HIDE = 12;
+ 
+              private static final int[][] ITEMS = {
+                      {A_BACK, R.drawable.ic_back}, {A_HOME, R.drawable.ic_home},
+                      {A_RECENTS, R.drawable.ic_recents}, {A_NOTIF, R.drawable.ic_notif},
+                      {A_QUICK, R.drawable.ic_quick}, {A_SHOT, R.drawable.ic_shot},
+                      {A_LOCK, R.drawable.ic_lock}, {A_POWER, R.drawable.ic_power},
+                      {A_VOLUP, R.drawable.ic_volup}, {A_VOLDOWN, R.drawable.ic_voldown},
+                      {A_SPLIT, R.drawable.ic_split}, {A_HIDE, R.drawable.ic_hide},
+              };
+ 
+              private static String label(int a) {
+                  switch (a) {
+                      case A_HOME: return "Home";
+                      case A_BACK: return "Back";
+                      case A_RECENTS: return "Recents";
+                      case A_NOTIF: return "Notifications";
+                      case A_QUICK: return "Control centre";
+                      case A_SHOT: return "Screenshot";
+                      case A_LOCK: return "Lock screen";
+                      case A_POWER: return "Power menu";
+                      case A_VOLUP: return "Volume +";
+                      case A_VOLDOWN: return "Volume −";
+                      case A_SPLIT: return "Split screen";
+                      case A_HIDE: return "Hide button";
+                  }
+                  return "";
+              }
+ 
+              // ---- lifecycle ----
+              @Override
+              protected void onServiceConnected() {
+                  super.onServiceConnected();
+                  instance = this;
+                  wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+                  prefs = getSharedPreferences("cfg", MODE_PRIVATE);
+                  if (!prefs.getBoolean("hidden", false)) showBall();
+              }
+ 
+              @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
+              @Override public void onInterrupt() { }
+ 
+              @Override
+              public void onDestroy() {
+                  removeAll();
+                  instance = null;
+                  super.onDestroy();
+              }
+ 
+              @Override
+              public void onConfigurationChanged(Configuration newConfig) {
+                  super.onConfigurationChanged(newConfig);
+                  // Screen rotated: keep the button on screen.
+                  handler.postDelayed(() -> { if (ball != null) snapToEdge(); }, 300);
+              }
+ 
+              // ---- public helpers used by MainActivity ----
+              void showBall() {
+                  prefs.edit().putBoolean("hidden", false).apply();
+                  if (ball != null) return;
+                  int size = ballSize();
+                  ball = new BallView(this);
+                  ballLp = new WindowManager.LayoutParams(size, size,
+                          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                          PixelFormat.TRANSLUCENT);
+                  ballLp.gravity = Gravity.TOP | Gravity.START;
+                  Point s = screenSize();
+                  ballLp.x = prefs.getInt("x", s.x - size);
+                  ballLp.y = prefs.getInt("y", s.y / 3);
+                  clamp();
+                  ball.setOnTouchListener(new DragListener());
+                  wm.addView(ball, ballLp);
+                  scheduleFade();
+              }
+ 
+              void hideBall() {
+                  prefs.edit().putBoolean("hidden", true).apply();
+                  removeAll();
+              }
+ 
+              void applySettings() {
+                  boolean hidden = prefs.getBoolean("hidden", false);
+                  removeAll();
+                  if (!hidden) showBall();
+              }
+ 
+              // ---- floating button ----
+              private int dp(float v) {
+                  return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
+                          getResources().getDisplayMetrics()));
+              }
+ 
+              private int ballSize() { return dp(prefs.getInt("size", 56)); }
+              private float idleAlpha() { return prefs.getInt("alpha", 50) / 100f; }
+ 
+              private Point screenSize() {
+                  if (Build.VERSION.SDK_INT >= 30) {
+                      Rect b = wm.getCurrentWindowMetrics().getBounds();
+                      return new Point(b.width(), b.height());
+                  }
+                  Point p = new Point();
+                  //noinspection deprecation
+                  wm.getDefaultDisplay().getRealSize(p);
+                  return p;
+              }
+ 
+              private void clamp() {
+                  Point s = screenSize();
+                  int size = ballLp.width;
+                  ballLp.x = Math.max(0, Math.min(ballLp.x, s.x - size));
+                  ballLp.y = Math.max(0, Math.min(ballLp.y, s.y - size));
+              }
+ 
+              private void scheduleFade() {
+                  handler.removeCallbacks(fadeRunnable);
+                  handler.postDelayed(fadeRunnable, 2500);
+              }
+ 
+              private void snapToEdge() {
+                  if (ball == null) return;
+                  clamp();
+                  Point s = screenSize();
+                  int size = ballLp.width;
+                  int from = ballLp.x;
+                  int to = (ballLp.x + size / 2 < s.x / 2) ? 0 : s.x - size;
+                  ValueAnimator va = ValueAnimator.ofInt(from, to);
+                  va.setDuration(250);
+                  va.setInterpolator(new DecelerateInterpolator());
+                  va.addUpdateListener(a -> {
+                      if (ball == null || !ball.isAttachedToWindow()) return;
+                      ballLp.x = (int) a.getAnimatedValue();
+                      wm.updateViewLayout(ball, ballLp);
+                  });
+                  va.start();
+                  prefs.edit().putInt("x", to).putInt("y", ballLp.y).apply();
+              }
+ 
+              private class DragListener implements View.OnTouchListener {
+                  float downX, downY;
+                  int startX, startY;
+                  boolean moved;
+ 
+                  @Override
+                  public boolean onTouch(View v, MotionEvent e) {
+                      switch (e.getActionMasked()) {
+                          case MotionEvent.ACTION_DOWN:
+                              handler.removeCallbacks(fadeRunnable);
+                              ball.animate().cancel();
+                              ball.setAlpha(1f);
+                              downX = e.getRawX();
+                              downY = e.getRawY();
+                              startX = ballLp.x;
+                              startY = ballLp.y;
+                              moved = false;
+                              return true;
+                          case MotionEvent.ACTION_MOVE:
+                              float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                              if (!moved && Math.hypot(dx, dy) > dp(8)) moved = true;
+                              if (moved) {
+                                  ballLp.x = startX + (int) dx;
+                                  ballLp.y = startY + (int) dy;
+                                  clamp();
+                                  wm.updateViewLayout(ball, ballLp);
+                              }
+                              return true;
+                          case MotionEvent.ACTION_UP:
+                              if (moved) snapToEdge();
+                              else openPanel();
+                              scheduleFade();
+                              return true;
+                          case MotionEvent.ACTION_CANCEL:
+                              snapToEdge();
+                              scheduleFade();
+                              return true;
+                      }
+                      return false;
+                  }
+              }
+ 
+              /** The rounded square with rings, like iPhone AssistiveTouch. */
+              private static class BallView extends View {
+                  private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+ 
+                  BallView(Context c) { super(c); }
+ 
+                  @Override
+                  protected void onDraw(Canvas c) {
+                      float w = getWidth(), h = getHeight(), cx = w / 2f, cy = h / 2f;
+                      p.setStyle(Paint.Style.FILL);
+                      p.setColor(0xE61C1C1E);
+                      c.drawRoundRect(0, 0, w, h, w * 0.28f, h * 0.28f, p);
+                      p.setColor(0x40FFFFFF);
+                      c.drawCircle(cx, cy, w * 0.36f, p);
+                      p.setColor(0x80FFFFFF);
+                      c.drawCircle(cx, cy, w * 0.27f, p);
+                      p.setColor(0xFFFFFFFF);
+                      c.drawCircle(cx, cy, w * 0.18f, p);
+                  }
+              }
+ 
+              // ---- menu panel ----
+              private void openPanel() {
+                  if (panel != null || ball == null) return;
+                  ball.setVisibility(View.INVISIBLE);
+ 
+                  FrameLayout root = new FrameLayout(this);
+                  root.setBackgroundColor(0x55000000);
+                  root.setOnClickListener(v -> closePanel(true));
+ 
+                  GridLayout grid = new GridLayout(this);
+                  grid.setColumnCount(4);
+                  GradientDrawable bg = new GradientDrawable();
+                  bg.setColor(0xF0202124);
+                  bg.setCornerRadius(dp(28));
+                  grid.setBackground(bg);
+                  int pad = dp(14);
+                  grid.setPadding(pad, pad, pad, pad);
+                  grid.setClickable(true); // taps on the card should not close the menu
+ 
+                  for (int[] it : ITEMS) grid.addView(makeButton(it[0], it[1]));
+ 
+                  root.addView(grid, new FrameLayout.LayoutParams(
+                          FrameLayout.LayoutParams.WRAP_CONTENT,
+                          FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+ 
+                  WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                          WindowManager.LayoutParams.MATCH_PARENT,
+                          WindowManager.LayoutParams.MATCH_PARENT,
+                          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                          PixelFormat.TRANSLUCENT);
+ 
+                  root.setAlpha(0f);
+                  grid.setScaleX(0.85f);
+                  grid.setScaleY(0.85f);
+                  wm.addView(root, lp);
+                  root.animate().alpha(1f).setDuration(150).start();
+                  grid.animate().scaleX(1f).scaleY(1f).setDuration(180).start();
+                  panel = root;
+              }
+ 
+              private View makeButton(int action, int icon) {
+                  LinearLayout cell = new LinearLayout(this);
+                  cell.setOrientation(LinearLayout.VERTICAL);
+                  cell.setGravity(Gravity.CENTER);
+                  int w = dp(92), h = dp(88);
+                  GridLayout.LayoutParams glp = new GridLayout.LayoutParams();
+                  glp.width = w;
+                  glp.height = h;
+                  cell.setLayoutParams(glp);
+ 
+                  GradientDrawable mask = new GradientDrawable();
+                  mask.setColor(0xFFFFFFFF);
+                  mask.setCornerRadius(dp(18));
+                  cell.setBackground(new RippleDrawable(
+                          ColorStateList.valueOf(0x33FFFFFF), null, mask));
+ 
+                  ImageView iv = new ImageView(this);
+                  iv.setImageResource(icon);
+                  cell.addView(iv, new LinearLayout.LayoutParams(dp(30), dp(30)));
+ 
+                  TextView tv = new TextView(this);
+                  tv.setText(label(action));
+                  tv.setTextColor(0xFFE8EAED);
+                  tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                  tv.setGravity(Gravity.CENTER);
+                  tv.setMaxLines(1);
+                  LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                  tlp.topMargin = dp(6);
+                  cell.addView(tv, tlp);
+ 
+                  cell.setOnClickListener(v -> runAction(action));
+                  return cell;
+              }
+ 
+              private void closePanel(boolean showBallAgain) {
+                  if (panel != null) {
+                      try { wm.removeView(panel); } catch (Exception ignored) { }
+                      panel = null;
+                  }
+                  if (showBallAgain && ball != null) {
+                      ball.setVisibility(View.VISIBLE);
+                      ball.setAlpha(1f);
+                      scheduleFade();
+                  }
+              }
+ 
+              private void runAction(int action) {
+                  if (action == A_SHOT) {
+                      // Hide everything first so the button is not in the screenshot.
+                      closePanel(false);
+                      handler.postDelayed(() -> {
+                          if (Build.VERSION.SDK_INT >= 28) {
+                              performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
+                          } else {
+                              toast("Screenshot needs Android 9 or newer");
+                          }
+                      }, 400);
+                      handler.postDelayed(() -> closePanel(true), 1500);
+                      return;
+                  }
+                  if (action == A_HIDE) {
+                      closePanel(false);
+                      hideBall();
+                      toast("Button hidden. Open the FloatTouch app to show it again.");
+                      return;
+                  }
+ 
+                  closePanel(true);
+                  switch (action) {
+                      case A_HOME: performGlobalAction(GLOBAL_ACTION_HOME); break;
+                      case A_BACK: performGlobalAction(GLOBAL_ACTION_BACK); break;
+                      case A_RECENTS: performGlobalAction(GLOBAL_ACTION_RECENTS); break;
+                      case A_NOTIF: performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS); break;
+                      case A_QUICK: performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS); break;
+                      case A_POWER: performGlobalAction(GLOBAL_ACTION_POWER_DIALOG); break;
+                      case A_SPLIT: performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN); break;
+                      case A_LOCK:
+                          if (Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+                          else toast("Lock screen needs Android 9 or newer");
+                          break;
+                      case A_VOLUP: adjustVolume(AudioManager.ADJUST_RAISE); break;
+                      case A_VOLDOWN: adjustVolume(AudioManager.ADJUST_LOWER); break;
+                  }
+              }
+ 
+              private void adjustVolume(int direction) {
+                  AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                  if (am != null) {
+                      am.adjustSuggestedStreamVolume(direction,
+                              AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI);
+                  }
+              }
+ 
+              private void toast(String s) {
+                  Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+              }
+ 
+              private void removeAll() {
+                  handler.removeCallbacksAndMessages(null);
+                  closePanel(false);
+                  if (ball != null) {
+                      try { wm.removeView(ball); } catch (Exception ignored) { }
+                      ball = null;
+                  }
+              }
+          }
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_back.xml")"
+          cat > 'app/src/main/res/drawable/ic_back.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:pathData="M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z" />
+          </vector>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_fg.xml")"
+          cat > 'app/src/main/res/drawable/ic_fg.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#40FFFFFF"
+                  android:pathData="M54,54m-22,0a22,22 0,1 1,44 0a22,22 0,1 1,-44 0" />
+              <path android:fillColor="#80FFFFFF"
+                  android:pathData="M54,54m-15,0a15,15 0,1 1,30 0a15,15 0,1 1,-30 0" />
+              <path android:fillColor="#FFFFFFFF"
+                  android:pathData="M54,54m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0" />
+          </vector>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_hide.xml")"
+          cat > 'app/src/main/res/drawable/ic_hide.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:pathData="M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z" />
+          </vector>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_home.xml")"
+          cat > 'app/src/main/res/drawable/ic_home.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:pathData="M10,20v-6h4v6h5v-8h3L12,3 2,12h3v8z" />
+          </vector>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_lock.xml")"
+          cat > 'app/src/main/res/drawable/ic_lock.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:pathData="M18,8h-1V6c0,-2.76 -2.24,-5 -5,-5S7,3.24 7,6v2H6c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V10c0,-1.1 -0.9,-2 -2,-2zM12,17c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2 -0.9,2 -2,2zM15.1,8H8.9V6c0,-1.71 1.39,-3.1 3.1,-3.1 1.71,0 3.1,1.39 3.1,3.1v2z" />
+          </vector>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_notif.xml")"
+          cat > 'app/src/main/res/drawable/ic_notif.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:pathData="M12,22c1.1,0 2,-0.9 2,-2h-4c0,1.1 0.89,2 2,2zM18,16v-5c0,-3.07 -1.64,-5.64 -4.5,-6.32V4c0,-0.83 -0.67,-1.5 -1.5,-1.5s-1.5,0.67 -1.5,1.5v0.68C7.63,5.36 6,7.92 6,11v5l-2,2v1h16v-1l-2,-2z" />
+          </vector>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_power.xml")"
+          cat > 'app/src/main/res/drawable/ic_power.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:pathData="M13,3h-2v10h2V3zM17.83,5.17l-1.42,1.42C17.99,7.86 19,9.81 19,12c0,3.87 -3.13,7 -7,7s-7,-3.13 -7,-7c0,-2.19 1.01,-4.14 2.58,-5.42L6.17,5.17C4.23,6.82 3,9.26 3,12c0,4.97 4.03,9 9,9s9,-4.03 9,-9c0,-2.74 -1.23,-5.18 -3.17,-6.83z" />
+          </vector>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_quick.xml")"
+          cat > 'app/src/main/res/drawable/ic_quick.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:pathData="M3,17v2h6v-2H3zM3,5v2h10V5H3zM13,21v-2h8v-2h-8v-2h-2v6h2zM7,9v2H3v2h4v2h2V9H7zM21,13v-2H11v2h10zM15,9h2V7h4V5h-4V3h-2v6z" />
+          </vector>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_recents.xml")"
+          cat > 'app/src/main/res/drawable/ic_recents.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:pathData="M18,4H6C4.9,4 4,4.9 4,6v12c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V6c0,-1.1 -0.9,-2 -2,-2zM18,18H6V6h12v12z" />
+          </vector>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_shot.xml")"
+          cat > 'app/src/main/res/drawable/ic_shot.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:pathData="M9,2L7.17,4H4c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V6c0,-1.1 -0.9,-2 -2,-2h-3.17L15,2H9zM12,17c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5 5,2.24 5,5 -2.24,5 -5,5zM12,12m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+          </vector>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_split.xml")"
+          cat > 'app/src/main/res/drawable/ic_split.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:pathData="M3,5h8v14H3zM13,5h8v14h-8z" />
+          </vector>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_voldown.xml")"
+          cat > 'app/src/main/res/drawable/ic_voldown.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:pathData="M18.5,12c0,-1.77 -1.02,-3.29 -2.5,-4.03v8.05c1.48,-0.73 2.5,-2.25 2.5,-4.02zM5,9v6h4l5,5V4L9,9H5z" />
+          </vector>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/ic_volup.xml")"
+          cat > 'app/src/main/res/drawable/ic_volup.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:pathData="M3,9v6h4l5,5V4L7,9H3zM16.5,12c0,-1.77 -1.02,-3.29 -2.5,-4.03v8.05c1.48,-0.73 2.5,-2.25 2.5,-4.02zM14,3.23v2.06c2.89,0.86 5,3.54 5,6.71s-2.11,5.85 -5,6.71v2.06c4.01,-0.91 7,-4.49 7,-8.77s-2.99,-7.86 -7,-8.77z" />
+          </vector>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml")"
+          cat > 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/icon_bg" />
+              <foreground android:drawable="@drawable/ic_fg" />
+          </adaptive-icon>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/values/strings.xml")"
+          cat > 'app/src/main/res/values/strings.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">FloatTouch</string>
+              <string name="service_name">FloatTouch floating button</string>
+              <string name="service_desc">Shows a floating button on screen that gives you Back, Home, Recents, Notifications, Screenshot, Lock screen, Volume and Power menu with one tap. It does not read or collect any screen content.</string>
+              <color name="icon_bg">#FF1F2937</color>
+          </resources>
+          FT_EOF
+          mkdir -p "$(dirname "app/src/main/res/xml/touch_service.xml")"
+          cat > 'app/src/main/res/xml/touch_service.xml' <<'FT_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagDefault"
+              android:canRetrieveWindowContent="false"
+              android:description="@string/service_desc"
+              android:notificationTimeout="100" />
+          FT_EOF
+          mkdir -p "$(dirname "build.gradle")"
+          cat > 'build.gradle' <<'FT_EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          FT_EOF
+          mkdir -p "$(dirname "gradle.properties")"
+          cat > 'gradle.properties' <<'FT_EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.nonTransitiveRClass=true
+          FT_EOF
+          mkdir -p "$(dirname "settings.gradle")"
+          cat > 'settings.gradle' <<'FT_EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "FloatTouch"
+          include ':app'
+          FT_EOF
+ 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+ 
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+ 
+      - name: Build APK
+        run: gradle -p proj assembleDebug --no-daemon
+ 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FloatTouch-apk
+          path: proj/app/build/outputs/apk/debug/app-debug.apk
+ 
